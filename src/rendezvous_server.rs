@@ -602,6 +602,21 @@ impl RendezvousServer {
                     if let Some(sink) = sink.take() {
                         self.tcp_punch.lock().await.insert(try_into_v4(addr), sink);
                     }
+                    let mut rf = rf;
+                    let ticket = crate::console_gate::split_licence(&rf.licence_key).1.to_owned();
+                    if let Err(why) = crate::console_gate::check(&ticket, &rf.id) {
+                        log::warn!("Console gate refused relay {} -> {}: {}", addr, rf.id, why);
+                        let mut msg_out = RendezvousMessage::new();
+                        msg_out.set_relay_response(RelayResponse {
+                            uuid: rf.uuid.clone(),
+                            refuse_reason: why.to_owned(),
+                            ..Default::default()
+                        });
+                        allow_err!(self.send_to_tcp_sync(msg_out, addr).await);
+                        return true;
+                    }
+                    // the ticket is for this server only, never pass it on to the device
+                    rf.licence_key = crate::console_gate::split_licence(&rf.licence_key).0.to_owned();
                     if let Some(peer) = self.pm.get_in_memory(&rf.id).await {
                         let mut msg_out = RendezvousMessage::new();
                         msg_out.set_request_relay(relay_request_for_peer(rf, addr));
@@ -792,7 +807,19 @@ impl RendezvousServer {
         ws: bool,
     ) -> ResultType<(RendezvousMessage, Option<SocketAddr>)> {
         let mut ph = ph;
-        if !key.is_empty() && ph.licence_key != key {
+        let (licence, ticket) = crate::console_gate::split_licence(&ph.licence_key);
+        let (licence, ticket) = (licence.to_owned(), ticket.to_owned());
+        ph.licence_key = licence.clone();
+        if let Err(why) = crate::console_gate::check(&ticket, &ph.id) {
+            log::warn!("Console gate refused {} -> {}: {}", addr, ph.id, why);
+            let mut msg_out = RendezvousMessage::new();
+            msg_out.set_punch_hole_response(PunchHoleResponse {
+                failure: punch_hole_response::Failure::LICENSE_MISMATCH.into(),
+                ..Default::default()
+            });
+            return Ok((msg_out, None));
+        }
+        if !key.is_empty() && licence != key {
             log::warn!("Authentication failed from {} for peer {} - invalid key", addr, ph.id);
             let mut msg_out = RendezvousMessage::new();
             msg_out.set_punch_hole_response(PunchHoleResponse {

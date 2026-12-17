@@ -1,0 +1,38 @@
+name: Windows server build
+
+# Builds hbbs.exe, hbbr.exe and rustdesk-utils.exe for 64-bit Windows with the console ticket gate.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Test the gate
+        run: cargo test --release console_gate
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir out
+          cp target/release/hbbs.exe target/release/hbbr.exe target/release/rustdesk-utils.exe out/
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: rak-remote-server-windows-server
+          path: out
