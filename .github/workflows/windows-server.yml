@@ -1,6 +1,7 @@
 name: Windows server build
 
 # Builds hbbs.exe, hbbr.exe and rustdesk-utils.exe for 64-bit Windows with the console ticket gate.
+# Two variants run side by side because the Windows runner can fail to load the sqlx proc-macro DLL.
 on:
   workflow_dispatch:
 
@@ -9,20 +10,30 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # replaces the repo's crt-static flag, which stops sqlx-macros from loading on the runner
-  RUSTFLAGS: -Awarnings
+  # LTO makes the proc-macro DLL fail to initialise on the runner (os error 1114)
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
   build:
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [static, dynamic]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
+      - name: Use the normal C runtime (dynamic variant)
+        if: matrix.variant == 'dynamic'
+        shell: bash
+        run: echo "RUSTFLAGS=-Awarnings" >> "$GITHUB_ENV"
+
       - name: Test the gate
-        run: cargo test --release --target x86_64-pc-windows-msvc console_gate
+        run: cargo test --target x86_64-pc-windows-msvc console_gate
 
       - name: Build
         run: cargo build --release --target x86_64-pc-windows-msvc
@@ -36,5 +47,5 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: rak-remote-server-windows-server
+          name: rak-remote-server-windows-${{ matrix.variant }}
           path: out
