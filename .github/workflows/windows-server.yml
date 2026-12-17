@@ -9,6 +9,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # replaces the repo's crt-static flag, which stops sqlx-macros from loading on the runner
+  RUSTFLAGS: -Awarnings
 
 jobs:
   build:
