@@ -20,16 +20,16 @@ jobs:
           submodules: recursive
 
       - name: Test the gate
-        run: cargo test --release console_gate
+        run: cargo test --release --target x86_64-pc-windows-msvc console_gate
 
       - name: Build
-        run: cargo build --release
+        run: cargo build --release --target x86_64-pc-windows-msvc
 
       - name: Collect
         shell: bash
         run: |
           mkdir out
-          cp target/release/hbbs.exe target/release/hbbr.exe target/release/rustdesk-utils.exe out/
+          cp target/x86_64-pc-windows-msvc/release/hbbs.exe target/x86_64-pc-windows-msvc/release/hbbr.exe target/x86_64-pc-windows-msvc/release/rustdesk-utils.exe out/
 
       - name: Upload
         uses: actions/upload-artifact@v4
