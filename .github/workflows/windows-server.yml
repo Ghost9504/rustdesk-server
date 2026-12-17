@@ -1,7 +1,8 @@
 name: Windows server build
 
 # Builds hbbs.exe, hbbr.exe and rustdesk-utils.exe for 64-bit Windows with the console ticket gate.
-# The Windows runner fails to load the sqlx proc-macro DLL (os error 1114), so two other routes are tried.
+# The newest Rust on the runner fails to load the sqlx proc-macro DLL (os error 1114),
+# so older Rust versions are tried side by side. One green job is enough.
 on:
   workflow_dispatch:
 
@@ -10,48 +11,26 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_PROFILE_RELEASE_LTO: "false"
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
-  # Route A: build on Linux for Windows. Proc-macros run on Linux, so the Windows DLL problem never happens.
-  cross:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y mingw-w64
-          rustup target add x86_64-pc-windows-gnu
-      - name: Test the gate (Linux)
-        run: cargo test console_gate
-      - name: Build for Windows
-        run: cargo build --release --target x86_64-pc-windows-gnu
-      - name: Collect
-        run: |
-          mkdir out
-          cp target/x86_64-pc-windows-gnu/release/hbbs.exe target/x86_64-pc-windows-gnu/release/hbbr.exe target/x86_64-pc-windows-gnu/release/rustdesk-utils.exe out/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rak-remote-server-windows-cross
-          path: out
-
-  # Route B: build on Windows with an older Rust that loads the proc-macro DLL.
-  native:
+  build:
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.85.1", "1.90.0"]
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Older Rust
+      - name: Rust ${{ matrix.rust }}
         shell: bash
         run: |
-          rustup toolchain install 1.80.1 --profile minimal --target x86_64-pc-windows-msvc
-          rustup default 1.80.1
+          rustup toolchain install ${{ matrix.rust }} --profile minimal --target x86_64-pc-windows-msvc
+          rustup default ${{ matrix.rust }}
           rustc --version
+      - name: Test the gate
+        run: cargo test --release --target x86_64-pc-windows-msvc console_gate
       - name: Build
         run: cargo build --release --target x86_64-pc-windows-msvc
       - name: Collect
@@ -61,5 +40,5 @@ jobs:
           cp target/x86_64-pc-windows-msvc/release/hbbs.exe target/x86_64-pc-windows-msvc/release/hbbr.exe target/x86_64-pc-windows-msvc/release/rustdesk-utils.exe out/
       - uses: actions/upload-artifact@v4
         with:
-          name: rak-remote-server-windows-native
+          name: rak-remote-server-windows-rust-${{ matrix.rust }}
           path: out
